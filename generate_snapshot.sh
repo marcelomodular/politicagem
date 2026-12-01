@@ -19,7 +19,11 @@ echo "Extrair artigos: $EXTRACT_ARTICLES"
 mkdir -p static_snapshots
 
 # Gerar snapshot
-source venv/bin/activate
+if [ -f venv/bin/activate ]; then
+    source venv/bin/activate
+else
+    echo "[AVISO] venv/ nao encontrado - usando python3 do sistema."
+fi
 if [ "$EXTRACT_ARTICLES" = true ]; then
     python3 snapshot_generator.py --output "$SNAPSHOT_DIR" --limit "$LIMIT_PER_SOURCE"
 else

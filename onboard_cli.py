@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,9 @@ ELECTRON_DIR = ROOT_DIR / "electron-app"
 ICON_ICO_PATH = ELECTRON_DIR / "assets" / "politicagem-p.ico"
 LAUNCHER_BAT_PATH = ROOT_DIR / "politicagem-desktop.bat"
 GENERATE_SNAPSHOT_SCRIPT = ROOT_DIR / "generate_snapshot.sh"
+ENV_MARKER_START = "# >>> politicagem env >>>"
+ENV_MARKER_END = "# <<< politicagem env <<<"
+IPFS_SERVICE_NAME = "ipfs.service"
 
 ASCII_ART = r"""
 PPPP   OOO   L      III  TTTTT  III   CCCC    A     GGG   EEEE  M   M
@@ -271,6 +275,187 @@ def initialize_ipfs() -> None:
     log("[OK] IPFS inicializado com sucesso.")
 
 
+def ipfs_config_set(key: str, value_json: str) -> None:
+    """Aplica uma configuracao no Kubo via `ipfs config --json`."""
+    run_command(["ipfs", "config", "--json", key, value_json])
+
+
+def configure_ipfs_gateway() -> None:
+    """
+    Configura o gateway HTTP do Kubo para acesso pela rede local e
+    headers CORS, conforme MANUAL_DEPLOYMENT.md. Idempotente.
+    """
+    log("Configurando gateway IPFS (0.0.0.0:8080 + CORS)...")
+
+    ipfs_config_set(
+        "Addresses.Gateway",
+        '["/ip4/0.0.0.0/tcp/8080", "/ip6/::/tcp/8080"]',
+    )
+    ipfs_config_set(
+        "Gateway.HTTPHeaders.Access-Control-Allow-Origin", '["*"]'
+    )
+    ipfs_config_set(
+        "Gateway.HTTPHeaders.Access-Control-Allow-Methods",
+        '["GET", "HEAD", "OPTIONS"]',
+    )
+    ipfs_config_set(
+        "Gateway.HTTPHeaders.Access-Control-Allow-Headers",
+        '["Content-Type", "Range", "User-Agent", "X-Requested-With"]',
+    )
+    ipfs_config_set("AutoTLS.Enabled", "true")
+
+    log("[OK] Gateway IPFS configurado. Reinicie o daemon para aplicar:")
+    log("     ipfs daemon   (ou systemctl --user restart ipfs)")
+
+
+def ipfs_daemon_running() -> bool:
+    """Verifica se o daemon IPFS esta respondendo na API local."""
+    try:
+        subprocess.run(
+            ["ipfs", "id"],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+        )
+        return True
+    except Exception:
+        return False
+
+
+def install_ipfs_service() -> None:
+    """
+    Cria o servico systemd de usuario que sobe o daemon IPFS no boot
+    (somente Linux). Evita gateway fora do ar por daemon parado.
+    """
+    if detect_os() != "linux":
+        log("Servico automatico do IPFS disponivel apenas no Linux.")
+        return
+
+    if shutil.which("systemctl") is None:
+        log("[AVISO]  systemctl nao encontrado; servico nao criado.")
+        return
+
+    ipfs_bin = shutil.which("ipfs")
+    if not ipfs_bin:
+        raise RuntimeError("Binario 'ipfs' nao encontrado no PATH.")
+
+    unit_dir = Path.home() / ".config" / "systemd" / "user"
+    unit_dir.mkdir(parents=True, exist_ok=True)
+    unit_path = unit_dir / IPFS_SERVICE_NAME
+
+    unit_path.write_text(
+        f"""[Unit]
+Description=IPFS (Kubo) Daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart={ipfs_bin} daemon --enable-gc
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+
+[Install]
+WantedBy=default.target
+""",
+        encoding="utf-8",
+    )
+
+    run_command(["systemctl", "--user", "daemon-reload"])
+    run_command(["systemctl", "--user", "enable", "--now", "ipfs.service"])
+    log("[OK] Servico ipfs.service criado e habilitado no systemd (usuario).")
+
+
+def detect_public_ipv6() -> str | None:
+    """
+    Retorna o IPv6 global estavel da maquina, se houver.
+    Prefere enderecos nao-temporarios (privacy extensions rotacionam os 'temporary').
+    """
+    if shutil.which("ip") is None:
+        return None
+
+    try:
+        output = subprocess.run(
+            ["ip", "-6", "addr", "show", "scope", "global"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        ).stdout
+    except Exception:
+        return None
+
+    stable: str | None = None
+    temporary: str | None = None
+
+    for line in output.splitlines():
+        match = re.search(r"inet6\s+([0-9a-fA-F:]+)/\d+\s+scope global(.*)", line)
+        if not match:
+            continue
+        addr, flags = match.group(1), match.group(2)
+        if ":" not in addr or addr == "::1":
+            continue
+        if "temporary" in flags:
+            temporary = temporary or addr
+        else:
+            stable = stable or addr
+
+    return stable or temporary
+
+
+def default_gateway_url() -> str:
+    """Gateway URL padrao: IPv6 publico se existir, senao localhost."""
+    ipv6 = detect_public_ipv6()
+    if ipv6:
+        return f"http://[{ipv6}]:8080"
+    return "http://localhost:8080"
+
+
+def shell_profiles() -> list[Path]:
+    """Perfis de shell conhecidos para receber as variaveis de ambiente."""
+    home = Path.home()
+    candidates = [home / ".bashrc", home / ".profile", home / ".zshrc"]
+    existing = [p for p in candidates if p.exists()]
+    return existing or [home / ".profile"]
+
+
+def configure_shell_env() -> None:
+    """
+    Grava IPFS_GATEWAY_URL (e HOST/PORT do app) num bloco marcado no
+    perfil do shell, de forma idempotente.
+    """
+    gateway = os.getenv("IPFS_GATEWAY_URL") or default_gateway_url()
+    host = os.getenv("HOST", "127.0.0.1")
+
+    block = (
+        f"{ENV_MARKER_START}\n"
+        f'export IPFS_GATEWAY_URL="{gateway}"\n'
+        f'export HOST="{host}"\n'
+        f"{ENV_MARKER_END}\n"
+    )
+
+    for profile in shell_profiles():
+        try:
+            content = profile.read_text(encoding="utf-8") if profile.exists() else ""
+        except OSError:
+            content = ""
+
+        if ENV_MARKER_START in content:
+            log(f"[OK] Variaveis ja configuradas em {profile} (bloco existente mantido).")
+            continue
+
+        prefix = "\n" if content and not content.endswith("\n") else ""
+        profile.write_text(content + prefix + "\n" + block, encoding="utf-8")
+        log(f"[OK] Variaveis de ambiente gravadas em {profile}:")
+        log(f"     IPFS_GATEWAY_URL={gateway}")
+        log(f"     HOST={host}")
+
+    log("[AVISO]  Abra um novo terminal (ou rode 'source ~/.bashrc') para carregar.")
+    log("     Para gateway publico, ajuste IPFS_GATEWAY_URL para o seu endereco externo.")
+
+
 def make_snapshot_script_executable() -> None:
     """Torna o script de snapshot executavel no Linux/macOS."""
     if os.name != "nt" and GENERATE_SNAPSHOT_SCRIPT.exists():
@@ -365,6 +550,13 @@ def run_onboarding(auto: bool, skip_ipfs: bool = False) -> None:
             install_ipfs()
             initialize_ipfs()
             make_snapshot_script_executable()
+            configure_ipfs_gateway()
+            if ipfs_daemon_running():
+                log("[OK] Gateway IPFS ativo em http://localhost:8080")
+            else:
+                log("[INFO] Daemon IPFS parado; o servico abaixo o mantera no ar.")
+            install_ipfs_service()
+            configure_shell_env()
             log("[OK] IPFS instalado e configurado.")
         except Exception as exc:
             log(f"[AVISO] Nao foi possivel instalar IPFS automaticamente: {exc}")
@@ -388,8 +580,9 @@ def run_onboarding(auto: bool, skip_ipfs: bool = False) -> None:
     log("\nSnapshots estaticos para IPFS:")
     log("   Gerar snapshot: ./generate_snapshot.sh")
     log("   Ou manualmente: python snapshot_generator.py")
-    log("\nPara IPFS, certifique-se de iniciar o daemon:")
-    log("   ipfs daemon")
+    log("\nPara IPFS, o daemon ja sobe automaticamente via servico (Linux).")
+    log("   Se precisar iniciar manualmente: ipfs daemon")
+    log("   IPFS_GATEWAY_URL foi gravado no seu perfil do shell.")
 
 
 def parse_args() -> argparse.Namespace:
