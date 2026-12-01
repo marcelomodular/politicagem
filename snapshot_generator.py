@@ -19,7 +19,7 @@ from readability import Document
 
 from scraper import get_all_news
 from security_utils import is_public_http_url, parse_published_date
-from snapshot_archive import build_archive_payload
+from snapshot_archive import build_archive_payload, ipfs_gateway_url
 
 
 REQUEST_TIMEOUT_SECONDS = 15
@@ -350,6 +350,7 @@ def generate_static_snapshot(output_dir=None, limit_per_source=5, extract_articl
             payload_json=archive_payload,
             static_mode=True,
             current_slug=output_dir.name,
+            ipfs_gateway=ipfs_gateway_url(),
         )
         archive_path = output_dir / "arquivo.html"
         archive_path.write_text(archive_html, encoding='utf-8')

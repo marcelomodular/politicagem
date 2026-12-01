@@ -9,6 +9,7 @@ edicoes ja publicadas.
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -73,6 +74,17 @@ def _count_articles(snapshot_dir: Path) -> int:
 # CIDs do IPFS: base32 (Qm...) ou base36 (bafy...). O placeholder de
 # "update_snapshot_cid.sh" nao casa com nenhum dos dois.
 CID_PATTERN = re.compile(r"^(Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{58})$")
+
+
+def ipfs_gateway_url() -> str:
+    """
+    Gateway IPFS usado nos links publicos das edicoes.
+
+    Configure com a variavel de ambiente IPFS_GATEWAY_URL, por exemplo:
+        IPFS_GATEWAY_URL=http://[2804:2664:41db:d400::2]:8080
+    O padrao e o gateway publico ipfs.io.
+    """
+    return os.getenv("IPFS_GATEWAY_URL", "https://ipfs.io").rstrip("/")
 
 
 def _extract_cid(raw_value) -> str | None:

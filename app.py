@@ -13,6 +13,7 @@ from security_utils import is_public_http_url, is_safe_embed_url, parse_publishe
 from snapshot_archive import (
     build_archive_payload,
     build_calendar_data,
+    ipfs_gateway_url,
     list_snapshots,
     resolve_snapshot_file,
     resolve_snapshot_path,
@@ -200,6 +201,7 @@ def arquivo():
         snapshots=payload['snapshots'],
         calendar=payload['calendar'],
         payload_json=payload,
+        ipfs_gateway=ipfs_gateway_url(),
     )
 
 

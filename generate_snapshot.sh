@@ -44,6 +44,7 @@ if ! command -v ipfs >/dev/null 2>&1; then
     exit 0
 fi
 
+IPFS_GATEWAY_URL="${IPFS_GATEWAY_URL:-https://ipfs.io}"
 IPFS_OUTPUT=$(ipfs add -r --cid-version 1 "$SNAPSHOT_DIR")
 ROOT_CID=$(echo "$IPFS_OUTPUT" | tail -n 1 | awk '{print $2}')
 
@@ -63,7 +64,7 @@ echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 echo "Links para acessar:"
-echo "   Gateway IPFS: https://ipfs.io/ipfs/$ROOT_CID"
+echo "   Gateway IPFS: $IPFS_GATEWAY_URL/ipfs/$ROOT_CID"
 echo "   Gateway local: http://localhost:8080/ipfs/$ROOT_CID"
 echo ""
 echo "Próximos passos:"

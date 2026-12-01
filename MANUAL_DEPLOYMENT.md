@@ -128,6 +128,21 @@ server {
     }
 }
 Ou Cloudflare Tunnel: Se você estiver em rede doméstica sem IP público estático/portas 80/443 abertas, pode rodar o cloudflared apontando para http://localhost:8080.
+
+### Alternativa sem Cloudflare: IPv6 direto
+
+Se sua conexão tem IPv6 público (comum em fibra/5G no Brasil), você pode expor o gateway direto, sem túnel e sem domínio:
+
+```bash
+# O gateway já escuta em 0.0.0.0:8080 — basta garantir IPv6 alcançável:
+curl "http://[SEU-IPv6]:8080/ipfs/<CID>/"
+```
+
+- Use o endereço IPv6 **estável** da interface (o `temporary` muda com privacy extensions). Em `ip -6 addr`, prefira o endereço `mngtmpaddr`/`noprefixroute` ou configure um fixo no roteador.
+- Para links permanentes, use um DDNS IPv6 (ex: deSEC, DuckDNS) apontando para o prefixo, já que o IPv6 doméstico costuma ser dinâmico.
+- Limitação: HTTP puro em IPv6 funciona, mas se um dia servir o site em HTTPS, o gateway IPFS continuará acessível em HTTP no IPv6 — CORS já está liberado para acesso via `fetch`.
+- No projeto, aponte os links das edições para o seu gateway com:
+  `export IPFS_GATEWAY_URL="http://[SEU-IPv6]:8080"` antes de rodar `./generate_snapshot.sh` e o `app.py`.
 Reiniciando o daemon
 
 Após aplicar as alterações no arquivo de configuração do Kubo:

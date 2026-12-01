@@ -9,6 +9,7 @@ fi
 
 SNAPSHOT_DIR="$1"
 IPFS_CID="$2"
+IPFS_GATEWAY_URL="${IPFS_GATEWAY_URL:-https://ipfs.io}"
 
 if [ ! -d "$SNAPSHOT_DIR" ]; then
     echo "[ERRO] Erro: Diretório $SNAPSHOT_DIR não encontrado"
@@ -35,8 +36,10 @@ metadata_file = Path("$METADATA_FILE")
 with open(metadata_file, 'r', encoding='utf-8') as f:
     metadata = json.load(f)
 
+gateway = "$IPFS_GATEWAY_URL".rstrip('/')
+
 metadata['correct_cid'] = "$IPFS_CID"
-metadata['ipfs_gateway_url'] = f"https://ipfs.io/ipfs/$IPFS_CID"
+metadata['ipfs_gateway_url'] = f"{gateway}/ipfs/$IPFS_CID"
 metadata['local_gateway_url'] = f"http://localhost:8080/ipfs/$IPFS_CID"
 metadata['cid_updated_at'] = json.dumps({"timestamp": "$(date -Iseconds)"})
 
@@ -52,7 +55,7 @@ echo "CID REGISTRADO NO SNAPSHOT: $IPFS_CID"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 echo "Links:"
-echo "   Gateway IPFS: https://ipfs.io/ipfs/$IPFS_CID"
+echo "   Gateway IPFS: $IPFS_GATEWAY_URL/ipfs/$IPFS_CID"
 echo "   Gateway local: http://localhost:8080/ipfs/$IPFS_CID"
 echo ""
 echo "Dica: Faça upload novamente para IPFS para incluir o metadata atualizado:"

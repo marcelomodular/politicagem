@@ -67,6 +67,9 @@ Este script:
 Após o upload, você pode acessar via:
 - Gateway público: `https://ipfs.io/ipfs/<CID>`
 - Gateway local: `http://localhost:8080/ipfs/<CID>`
+- **Gateway próprio**: configure `IPFS_GATEWAY_URL` para apontar para o seu gateway, ex:
+  `IPFS_GATEWAY_URL=http://[2804:2664:41db:d400::2]:8080 ./generate_snapshot.sh`
+  (a mesma variável é usada pelo `app.py` na rota `/arquivo`)
 
 Para configurar domínios descentralizados (.eth, .tezos), use o CID retornado.
 
