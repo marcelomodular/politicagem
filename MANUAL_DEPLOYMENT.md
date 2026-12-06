@@ -17,6 +17,9 @@ python3 snapshot_generator.py --output static_snapshots/2026-09-02-120000 --limi
 - `--limit N`: Limite de notícias por fonte (default: 5)
 - `--no-extract`: Não extrair conteúdo dos artigos (gera apenas index.html)
 
+O `generate_snapshot.sh` aceita as mesmas opções via ambiente:
+`LIMIT_PER_SOURCE=2 ./generate_snapshot.sh` ou `EXTRACT_ARTICLES=false ./generate_snapshot.sh`.
+
 **O que é gerado:**
 - `index.html`: Snapshot **autocontido** — página única com todas as notícias e o conteúdo completo dos artigos embutido (as matérias expandem dentro da própria página, sem arquivos separados)
 - `arquivo.html`: linha do tempo/calendário das edições, também estática
@@ -47,6 +50,10 @@ ipfs pin add QmXyZ...
 
 ### 4. Verificar no gateway
 Acesse: `https://ipfs.io/ipfs/QmXyZ...`
+
+> Se o gateway retornar **502 "Unable to stream content"**, seu nó não está
+> alcançável pela internet — veja a seção "Gateway público retorna 502" em
+> Troubleshooting abaixo.
 
 ## Atualização Manual de Domínios Descentralizados
 
@@ -232,6 +239,56 @@ https://seudominio.eth
 - Mantenha backup dos snapshots importantes
 
 ## Troubleshooting
+
+### Gateway público retorna 502 ("Unable to stream content")
+
+Sintoma: `https://ipfs.io/ipfs/<CID>` retorna 502 mesmo com o CID pinado e o
+daemon rodando. Causa: o gateway acha o provider record mas não consegue
+baixar os blocos — o nó não é alcançável pela internet.
+
+Diagnóstico:
+
+```bash
+# 1. O conteúdo existe localmente?
+curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/ipfs/<CID>/
+
+# 2. O provider record foi anunciado? (substitua <CID>)
+curl -s "https://delegated-ipfs.dev/routing/v1/providers/<CID>" | python3 -m json.tool
+
+# 3. ipfs id mostra endereços NÃO-relay (/p2p-circuit)?
+ipfs id | grep -v p2p-circuit
+```
+
+Se só houver endereços `/p2p-circuit`, o nó está atrás de NAT/CGNAT e depende
+de relay — que é instável para gateways. Soluções, em ordem de preferência:
+
+**a) IPv6 público (funcionou neste projeto):** se `ip -6 addr show scope global`
+mostra um endereço global e o IPv6 inbound não é filtrado, anuncie o endereço
+**estável** (o `mngtmpaddr`, não o `temporary` que rotaciona):
+
+```bash
+ipfs config --json Addresses.AppendAnnounce '[
+  "/ip6/SEU-IPv6-ESTAVEL/tcp/4001",
+  "/ip6/SEU-IPv6-ESTAVEL/tcp/4002/ws",
+  "/ip6/SEU-IPv6-ESTAVEL/udp/4001/quic-v1",
+  "/ip6/SEU-IPv6-ESTAVEL/udp/4001/quic-v1/webtransport"
+]'
+systemctl --user restart ipfs   # ou reinicie o daemon
+ipfs provide once /ipfs/<CID>   # re-anuncia o CID na hora
+```
+
+Depois confira se o provider record passou a incluir `/ip6/`:
+
+```bash
+curl -s "https://delegated-ipfs.dev/routing/v1/providers/<CID>" | grep -o '/ip6/[^"]*' | head
+```
+
+**b) Pin remoto:** Pinata, web3.storage, nft.storage, Filebase — o conteúdo
+fica hospedado no serviço e qualquer gateway funciona.
+
+**c) Port forwarding IPv4:** só funciona se o IPv6 do roteador não for
+CGNAT. Se o Kubo logar "double NAT" ou "carrier-grade NAT", o port forward
+não resolve — sobra IPv6, relay ou pin remoto.
 
 ### Snapshot não gera
 - Verifique dependências: `pip install -r requirements.txt`

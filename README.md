@@ -55,6 +55,17 @@ Este script:
 2. Faz upload para IPFS
 3. Retorna o CID para configurar seu domínio
 
+Opções via variáveis de ambiente (útil para snapshots menores, que gateways
+conseguem baixar com mais facilidade atrás de NAT):
+
+```bash
+# 2 notícias por fonte em vez de 5
+LIMIT_PER_SOURCE=2 ./generate_snapshot.sh
+
+# Sem extrair conteúdo dos artigos (HTML bem menor)
+EXTRACT_ARTICLES=false ./generate_snapshot.sh
+```
+
 ### Pré-requisitos para IPFS
 
 **Nota:** O IPFS não é uma dependência Python, mas uma ferramenta externa.
@@ -72,6 +83,12 @@ Após o upload, você pode acessar via:
   (a mesma variável é usada pelo `app.py` na rota `/arquivo`)
 
 Para configurar domínios descentralizados (.eth, .tezos), use o CID retornado.
+
+> **Nota sobre reachability:** gateways públicos só conseguem baixar o conteúdo
+> se o seu nó for alcançável pela internet. Se você está atrás de NAT/CGNAT e
+> seu provedor não dá IPv6, o acesso via relay é instável. Com IPv6 público,
+> anuncie o endereço estável no Kubo (veja `MANUAL_DEPLOYMENT.md`, seção
+> "Gateway público retorna 502").
 
 ---
 
