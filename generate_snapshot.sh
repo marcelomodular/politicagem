@@ -5,8 +5,8 @@
 set -e
 
 # Configurações
-LIMIT_PER_SOURCE=5
-EXTRACT_ARTICLES=true
+LIMIT_PER_SOURCE=${LIMIT_PER_SOURCE:-5}
+EXTRACT_ARTICLES=${EXTRACT_ARTICLES:-true}
 TIMESTAMP=$(date +"%Y-%m-%d-%H%M%S")
 SNAPSHOT_DIR="static_snapshots/$TIMESTAMP"
 
