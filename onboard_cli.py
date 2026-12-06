@@ -8,6 +8,7 @@ with IPFS setup for static snapshots.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import platform
 import shutil
@@ -337,6 +338,65 @@ def configure_ipfs_gateway() -> None:
     log("     ipfs daemon   (ou systemctl --user restart ipfs)")
 
 
+def detect_stable_ipv6() -> str | None:
+    """
+    Retorna o IPv6 global estavel da maquina, se houver.
+
+    Prefere o endereco 'mngtmpaddr' (privacy estavel por MAC); evita o
+    'temporary' das privacy extensions, que rotaciona e invalida os
+    provider records do IPFS.
+    """
+    if shutil.which("ip") is None:
+        return None
+
+    try:
+        output = subprocess.run(
+            ["ip", "-6", "addr", "show", "scope", "global"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        ).stdout
+    except Exception:
+        return None
+
+    fallback = None
+    for line in output.splitlines():
+        if "inet6" not in line or "scope global" not in line:
+            continue
+        addr = line.split()[1].split("/")[0]
+        if "mngtmpaddr" in line:
+            return addr
+        if "temporary" not in line and fallback is None:
+            fallback = addr
+
+    return fallback
+
+
+def configure_ipfs_ipv6_announce() -> None:
+    """
+    Anuncia o IPv6 estavel no Kubo via Addresses.AppendAnnounce.
+
+    Sem isso, nos que dependem de relay para serem alcancados tem o
+    provider record com enderecos mortos e os gateways publicos
+    retornam 502 'Unable to stream content'.
+    """
+    ipv6 = detect_stable_ipv6()
+    if not ipv6:
+        log("[INFO] Sem IPv6 global estavel; gateway publico dependera de relay.")
+        return
+
+    transports = [
+        f"/ip6/{ipv6}/tcp/4001",
+        f"/ip6/{ipv6}/tcp/4002/ws",
+        f"/ip6/{ipv6}/udp/4001/quic-v1",
+        f"/ip6/{ipv6}/udp/4001/quic-v1/webtransport",
+    ]
+    addrs_json = json.dumps(transports)
+    ipfs_config_set("Addresses.AppendAnnounce", addrs_json)
+    log(f"[OK] IPv6 estavel anunciado no IPFS: {ipv6}")
+
+
 def ipfs_daemon_running() -> bool:
     """Verifica se o daemon IPFS esta respondendo na API local."""
     try:
@@ -576,6 +636,7 @@ def run_onboarding(auto: bool, skip_ipfs: bool = False) -> None:
             initialize_ipfs()
             make_snapshot_script_executable()
             configure_ipfs_gateway()
+            configure_ipfs_ipv6_announce()
             if ipfs_daemon_running():
                 log("[OK] Gateway IPFS ativo em http://localhost:8080")
             else:
