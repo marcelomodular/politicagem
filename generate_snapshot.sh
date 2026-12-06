@@ -1,6 +1,6 @@
 #!/bin/bash
-# Script simplificado para geração automática de snapshot
-# Apenas gera o snapshot estático - upload manual para IPFS
+# Gera o snapshot estatico e faz upload para o IPFS (quando instalado).
+# O CID e registrado automaticamente nos metadados via update_snapshot_cid.sh.
 
 set -e
 

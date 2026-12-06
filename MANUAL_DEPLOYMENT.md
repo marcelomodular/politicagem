@@ -19,7 +19,9 @@ python3 snapshot_generator.py --output static_snapshots/2026-09-02-120000 --limi
 
 **O que é gerado:**
 - `index.html`: Snapshot **autocontido** — página única com todas as notícias e o conteúdo completo dos artigos embutido (as matérias expandem dentro da própria página, sem arquivos separados)
+- `arquivo.html`: linha do tempo/calendário das edições, também estática
 - `snapshot_metadata.json`: Metadata do snapshot
+- `static/`: assets estáticos copiados do projeto (favicon etc.)
 
 ## Upload Manual para IPFS
 
@@ -31,10 +33,12 @@ ipfs daemon
 ### 2. Upload do snapshot
 ```bash
 cd static_snapshots/2026-09-02-120000
-ipfs add -r .
+ipfs add -r --cid-version 1 .
 ```
 
-Você receberá um CID como: `QmXyZ...`
+O comando lista o CID de cada arquivo; **o CID raiz é a última linha** da saída
+(o `generate_snapshot.sh` já extrai automaticamente). Com `--cid-version 1` o
+CID tem formato `bafy...` (o formato antigo `Qm...` também funciona).
 
 ### 3. Fazer pin local (opcional mas recomendado)
 ```bash
@@ -94,7 +98,7 @@ Este caminho permite que qualquer aplicação web (via fetch ou Helia HTTP retri
 1. Ativar Gateway e CORS no Kubo
 bash
 # 1. Escutar na porta 8080 (em todas as interfaces ou localmente)
-ipfs config Addresses.Gateway "/ip4/0.0.0.0/tcp/8080"
+ipfs config --json Addresses.Gateway '["/ip4/0.0.0.0/tcp/8080"]'
 # 2. Habilitar cabeçalhos CORS no Gateway
 ipfs config --json Gateway.HTTPHeaders.Access-Control-Allow-Origin '["*"]'
 ipfs config --json Gateway.HTTPHeaders.Access-Control-Allow-Methods '["GET", "HEAD", "OPTIONS"]'
@@ -193,7 +197,7 @@ Para gerar snapshots automaticamente a cada 24h:
 crontab -e
 
 # Linha para executar à meia-noite todos os dias
-0 0 * * * cd /home/mnlm/Público/politicagem && ./generate_snapshot.sh >> snapshots.log 2>&1
+0 0 * * * cd /caminho/para/politicagem && ./generate_snapshot.sh >> snapshots.log 2>&1
 ```
 
 ## Verificação
@@ -201,7 +205,7 @@ crontab -e
 ### 1. Verificar snapshot gerado
 ```bash
 ls -la static_snapshots/
-cat static_snapshots/último/snapshot_metadata.json
+cat static_snapshots/<AAAAMMDD-HHMMSS>/snapshot_metadata.json
 ```
 
 ### 2. Verificar upload IPFS
@@ -235,7 +239,7 @@ https://seudominio.eth
 - Verifique permissões de escrita
 
 ### Upload IPFS falha
-- Verifique se daemon está rodando: `ipfs swarm peers`
+- Verifique se daemon está rodando: `ipfs id` (ou `systemctl --user status ipfs`)
 - Verifique espaço em disco
 - Verifique conectividade de rede
 

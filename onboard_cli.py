@@ -10,7 +10,6 @@ from __future__ import annotations
 import argparse
 import os
 import platform
-import re
 import shutil
 import subprocess
 import sys
@@ -100,10 +99,13 @@ def detect_ipfs_arch() -> str:
         return "amd64"
     if machine in {"aarch64", "arm64"}:
         return "arm64"
-    if machine in {"armv7l", "armv7"}:
-        return "arm"
+    if machine in {"riscv64"}:
+        return "riscv64"
 
-    return "amd64"
+    raise RuntimeError(
+        f"Arquitetura '{machine}' sem build oficial do Kubo. "
+        "Instale o IPFS manualmente em: https://docs.ipfs.io/install/"
+    )
 
 
 def get_ipfs_release_info() -> dict:
@@ -117,10 +119,10 @@ def get_ipfs_release_info() -> dict:
     import urllib.request
 
     fallback = {
-        "tag": "v0.43.1",
+        "tag": "v0.43.2",
         "url": (
-            "https://github.com/ipfs/kubo/releases/download/v0.43.1/"
-            "kubo_v0.43.1_linux-amd64.tar.gz"
+            "https://github.com/ipfs/kubo/releases/download/v0.43.2/"
+            "kubo_v0.43.2_linux-amd64.tar.gz"
         ),
     }
 
@@ -192,6 +194,24 @@ def install_ipfs_linux() -> None:
                 "Download do IPFS falhou ou gerou um arquivo invalido."
             )
 
+        # Verifica o checksum sha512 publicado junto da release antes de extrair.
+        sum_path = temp_dir / "ipfs.tar.gz.sha512"
+        run_command(
+            [
+                "curl", "-fsSL", "--retry", "3", "--connect-timeout", "30",
+                "-o", str(sum_path), f"{install_url}.sha512",
+            ]
+        )
+        expected = sum_path.read_text(encoding="utf-8").split()[0].strip()
+        import hashlib
+
+        digest = hashlib.sha512(archive_path.read_bytes()).hexdigest()
+        if digest != expected:
+            raise RuntimeError(
+                "Checksum SHA512 do pacote IPFS nao confere. Download abortado."
+            )
+        log("[OK] Checksum SHA512 do IPFS verificado.")
+
         run_command(["tar", "-xzf", str(archive_path), "-C", str(temp_dir)])
 
         # As releases novas extraem em "kubo/"; as antigas em "go-ipfs/".
@@ -212,9 +232,18 @@ def install_ipfs_linux() -> None:
         shutil.copy(str(ipfs_binary), str(target))
         os.chmod(str(target), 0o755)
 
+        path_had_local_bin = str(local_bin) in os.environ.get("PATH", "")
+
+        # Garante que ~/.local/bin esteja no PATH deste processo para que os
+        # comandos 'ipfs init/config' seguintes funcionem mesmo em shells
+        # nao-interativos onde o diretorio ainda nao foi adicionado.
+        if shutil.which("ipfs") is None:
+            os.environ["PATH"] = f"{local_bin}{os.pathsep}{os.environ.get('PATH', '')}"
+
         log(f"[OK] IPFS instalado em: {target}")
-        log("[AVISO]  Adicione ~/.local/bin ao seu PATH se ainda nao estiver:")
-        log("   export PATH=$HOME/.local/bin:$PATH")
+        if not path_had_local_bin:
+            log("[AVISO]  Adicione ~/.local/bin ao seu PATH se ainda nao estiver:")
+            log("   export PATH=$HOME/.local/bin:$PATH")
 
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
@@ -289,7 +318,7 @@ def configure_ipfs_gateway() -> None:
 
     ipfs_config_set(
         "Addresses.Gateway",
-        '["/ip4/0.0.0.0/tcp/8080", "/ip6/::/tcp/8080"]',
+        '["/ip4/0.0.0.0/tcp/8080"]',
     )
     ipfs_config_set(
         "Gateway.HTTPHeaders.Access-Control-Allow-Origin", '["*"]'
@@ -365,52 +394,27 @@ WantedBy=default.target
 
     run_command(["systemctl", "--user", "daemon-reload"])
     run_command(["systemctl", "--user", "enable", "--now", "ipfs.service"])
+
+    # Sem linger, o servico de usuario so roda enquanto houver sessao aberta;
+    # apos reboot sem login, o daemon IPFS ficaria fora do ar.
+    try:
+        run_command(["loginctl", "enable-linger", os.environ.get("USER", "")])
+        log("[OK] Linger habilitado: ipfs.service sobe no boot, sem login.")
+    except Exception:
+        log("[AVISO]  Nao foi possivel habilitar linger; o servico so roda com sessao ativa.")
+
+    # Se o daemon ja estava rodando, aplica a nova configuracao do gateway.
+    try:
+        run_command(["systemctl", "--user", "try-restart", "ipfs.service"])
+    except Exception:
+        pass
+
     log("[OK] Servico ipfs.service criado e habilitado no systemd (usuario).")
 
 
-def detect_public_ipv6() -> str | None:
-    """
-    Retorna o IPv6 global estavel da maquina, se houver.
-    Prefere enderecos nao-temporarios (privacy extensions rotacionam os 'temporary').
-    """
-    if shutil.which("ip") is None:
-        return None
-
-    try:
-        output = subprocess.run(
-            ["ip", "-6", "addr", "show", "scope", "global"],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=10,
-        ).stdout
-    except Exception:
-        return None
-
-    stable: str | None = None
-    temporary: str | None = None
-
-    for line in output.splitlines():
-        match = re.search(r"inet6\s+([0-9a-fA-F:]+)/\d+\s+scope global(.*)", line)
-        if not match:
-            continue
-        addr, flags = match.group(1), match.group(2)
-        if ":" not in addr or addr == "::1":
-            continue
-        if "temporary" in flags:
-            temporary = temporary or addr
-        else:
-            stable = stable or addr
-
-    return stable or temporary
-
-
 def default_gateway_url() -> str:
-    """Gateway URL padrao: IPv6 publico se existir, senao localhost."""
-    ipv6 = detect_public_ipv6()
-    if ipv6:
-        return f"http://[{ipv6}]:8080"
-    return "http://localhost:8080"
+    """Gateway URL padrao: gateway publico, acessivel de qualquer rede."""
+    return "https://ipfs.io"
 
 
 def shell_profiles() -> list[Path]:
@@ -421,10 +425,25 @@ def shell_profiles() -> list[Path]:
     return existing or [home / ".profile"]
 
 
+def _replace_env_block(content: str, block: str) -> str | None:
+    """Substitui o bloco marcado de variaveis, preservando o resto do arquivo."""
+    start = content.find(ENV_MARKER_START)
+    end = content.find(ENV_MARKER_END)
+    if start == -1 or end == -1 or end < start:
+        return None
+
+    end += len(ENV_MARKER_END)
+    if end < len(content) and content[end] == "\n":
+        end += 1
+
+    return content[:start] + block + content[end:]
+
+
 def configure_shell_env() -> None:
     """
     Grava IPFS_GATEWAY_URL (e HOST/PORT do app) num bloco marcado no
-    perfil do shell, de forma idempotente.
+    perfil do shell. Se o bloco ja existir com valores diferentes,
+    ele e atualizado (evita configuracao obsoleta apos mudancas de padrao).
     """
     gateway = os.getenv("IPFS_GATEWAY_URL") or default_gateway_url()
     host = os.getenv("HOST", "127.0.0.1")
@@ -443,7 +462,13 @@ def configure_shell_env() -> None:
             content = ""
 
         if ENV_MARKER_START in content:
-            log(f"[OK] Variaveis ja configuradas em {profile} (bloco existente mantido).")
+            updated = _replace_env_block(content, block)
+            if updated is not None and updated != content:
+                profile.write_text(updated, encoding="utf-8")
+                log(f"[OK] Variaveis atualizadas em {profile}:")
+                log(f"     IPFS_GATEWAY_URL={gateway}")
+            else:
+                log(f"[OK] Variaveis ja configuradas em {profile}.")
             continue
 
         prefix = "\n" if content and not content.endswith("\n") else ""
@@ -453,7 +478,7 @@ def configure_shell_env() -> None:
         log(f"     HOST={host}")
 
     log("[AVISO]  Abra um novo terminal (ou rode 'source ~/.bashrc') para carregar.")
-    log("     Para gateway publico, ajuste IPFS_GATEWAY_URL para o seu endereco externo.")
+    log("     Para usar um gateway proprio, ajuste IPFS_GATEWAY_URL no perfil do shell.")
 
 
 def make_snapshot_script_executable() -> None:

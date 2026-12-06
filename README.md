@@ -14,7 +14,7 @@ As notícias são buscadas em tempo real via **RSS**, sem armazenamento em banco
 - Seleção aleatória da notícia principal da capa
 - Ordenação cronológica por horário de publicação
 - Busca por palavra-chave em tempo real
-- Agregação via RSS de +40 fontes
+- Agregação via RSS de 49 fontes
 - Múltiplos parágrafos por artigo (mínimo 4)
 - Modo terminal (sem servidor web)
 - Visualização completa de artigos via scraping
@@ -68,7 +68,7 @@ Após o upload, você pode acessar via:
 - Gateway público: `https://ipfs.io/ipfs/<CID>`
 - Gateway local: `http://localhost:8080/ipfs/<CID>`
 - **Gateway próprio**: configure `IPFS_GATEWAY_URL` para apontar para o seu gateway, ex:
-  `IPFS_GATEWAY_URL=http://[2804:2664:41db:d400::2]:8080 ./generate_snapshot.sh`
+  `IPFS_GATEWAY_URL=http://localhost:8080 ./generate_snapshot.sh`
   (a mesma variável é usada pelo `app.py` na rota `/arquivo`)
 
 Para configurar domínios descentralizados (.eth, .tezos), use o CID retornado.
@@ -130,6 +130,9 @@ python app.py
 
 Acesse **http://localhost:5000** no navegador.
 
+Variáveis opcionais: `HOST` (padrão `127.0.0.1`) e `PORT` (padrão `5000`),
+`FLASK_DEBUG=1` para debug.
+
 ### Modo terminal (sem servidor)
 
 Para ver as notícias direto no terminal:
@@ -157,22 +160,28 @@ npm start
 ```
 politicagem/
 ├── app.py                    # Servidor Flask com ordenação cronológica e seleção aleatória
-├── scraper.py                # Lógica de scraping via RSS (+40 fontes)
+├── scraper.py                # Lógica de scraping via RSS (carrega news_sources.json)
+├── news_sources.json         # Lista de fontes RSS (URL + nome do veículo)
 ├── main.py                   # Modo terminal
 ├── snapshot_generator.py     # Gerador de snapshots estáticos para IPFS
 ├── snapshot_archive.py       # Leitura das edições e montagem da linha do tempo
 ├── security_utils.py         # Utilitários de segurança para URLs
+├── onboard_cli.py            # Onboarding: instala deps, IPFS, serviço systemd e atalho
 ├── requirements.txt          # Dependências Python
 ├── README.md                 # Esta documentação
+├── MANUAL_DEPLOYMENT.md      # Manual de deploy IPFS/gateways
 ├── LICENSE                   # Licença MIT
 ├── .gitignore                # Arquivos ignorados pelo Git
-├── generate_snapshot.sh      # Script automático para gerar e fazer upload para IPFS
-├── update_snapshot_cid.sh    # Script para atualizar metadata com CID após upload
-├── static_snapshots/         # Diretório para snapshots estáticos gerados
-└── templates/
-    ├── index.html            # Interface estilo jornal em masonry cronológico; matérias expandem in-place
-    ├── arquivo.html          # Linha do tempo das edições
-    └── visualizar.html       # Visualizador avulso (rota /visualizar do app dinâmico)
+├── generate_snapshot.sh      # Gera snapshot, faz upload IPFS e registra o CID
+├── update_snapshot_cid.sh    # Registra o CID do IPFS nos metadados do snapshot
+├── static_snapshots/         # Snapshots estáticos gerados (uma pasta por edição)
+├── static/                   # Assets estáticos copiados para cada snapshot
+├── templates/
+│   ├── index.html            # Interface estilo jornal em masonry cronológico; matérias expandem in-place
+│   ├── arquivo.html          # Linha do tempo das edições (hemeroteca + calendário)
+│   └── visualizar.html       # Visualizador avulso (rota /visualizar do app dinâmico)
+├── tests/                    # Testes automatizados (pytest/unittest)
+└── electron-app/             # Versão desktop em Electron
 ```
 
 ---
@@ -198,14 +207,16 @@ Para registrar o CID de uma edição no acervo:
 
 ## Contribuindo
 
-Quer adicionar uma nova fonte? Basta editar `scraper.py` e incluir a URL do feed RSS e o nome do veículo na lista `SOURCES`:
+Quer adicionar uma nova fonte? Basta editar `news_sources.json` e incluir a URL do feed RSS e o nome do veículo:
 
-```python
-SOURCES = [
-    ...
-    ("https://exemplo.com.br/feed/", "Nome do Veículo"),
+```json
+[
+  ...
+  ["https://exemplo.com.br/feed/", "Nome do Veículo"]
 ]
 ```
+
+O `scraper.py` carrega essa lista automaticamente na variável `SOURCES` — não é preciso editar código Python.
 
 ---
 
