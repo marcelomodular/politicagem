@@ -95,6 +95,39 @@ def detect_os() -> str:
         return "unknown"
 
 
+def confirm_os() -> str:
+    """Confirma o SO detectado e devolve instrucoes especificas dele."""
+    detected = detect_os()
+    log(f"Sistema operacional detectado: {detected}")
+    if detected == "unknown" or not ask_yes_no("Esta correto?", default=True):
+        choice = input("Digite o sistema (linux/macos/windows): ").strip().lower()
+        if choice in {"linux", "macos", "windows"}:
+            return choice
+        return detected
+    return detected
+
+
+def print_os_instructions(os_type: str) -> None:
+    """Instrucoes praticas por sistema operacional."""
+    log("\n--- Notas do seu sistema ---")
+    if os_type == "linux":
+        log("- Dependencias: pip (venv) e npm; IPFS via servico systemd (--user).")
+        log("- Agendamento: timer systemd roda generate_snapshot.sh 4x ao dia.")
+        log("- Logs do snapshot: journalctl --user -u politicagem-snapshot.service -f")
+        log("- Gateway IPFS local: http://localhost:8080")
+    elif os_type == "macos":
+        log("- Dependencias: pip e npm; IPFS via 'brew install ipfs' + 'ipfs daemon'.")
+        log("- Agendamento: sem systemd — use cron ou launchd para 4x ao dia.")
+        log("- Gateway IPFS local: http://localhost:8080")
+    elif os_type == "windows":
+        log("- Rode no PowerShell ou Git Bash; IPFS via Chocolatey/winget.")
+        log("- generate_snapshot.sh precisa de bash (Git Bash funciona).")
+        log("- Agendamento: use o Agendador de Tarefas do Windows (nao ha timer).")
+        log("- Atalho de area de trabalho: politicagem-desktop.bat")
+    else:
+        log("- Sistema desconhecido: siga o README e ajuste manualmente.")
+
+
 def check_ipfs_installed() -> bool:
     """Verifica se o IPFS ja esta instalado."""
     return shutil.which("ipfs") is not None
@@ -776,19 +809,37 @@ def configure_tezos() -> None:
     updates: dict[str, str] = {}
 
     if existing.get("TEZOS_SECRET_KEY"):
+        domain = existing.get("TEZOS_DOMAIN", "politicagem.tez")
         log("[OK] TEZOS_SECRET_KEY ja configurada no .env.")
         if ask_yes_no("Verificar se a chave e dona do dominio agora?", default=True):
-            domain = existing.get("TEZOS_DOMAIN", "politicagem.tez")
             if verify_tezos_key(domain):
                 log("[OK] Chave confirmada como owner do dominio.")
+            else:
+                log("[AVISO] A chave atual falhou na verificacao.")
+                if ask_yes_no("Deseja substituir a chave agora?", default=True):
+                    _prompt_tezos_key(domain, existing)
         return
+
+    _prompt_tezos_key("politicagem.tez", existing)
+
+
+def _prompt_tezos_key(domain: str, existing: dict[str, str]) -> None:
+    """Pergunta dominio + edsk, grava no .env e verifica o owner on-chain."""
+    updates: dict[str, str] = {}
 
     log("\n--- Tezos Domains (atualizacao automatica do CID) ---")
     log("A chave edsk da carteira DONA do dominio permite atualizar o CID.")
     log("[ATENCAO] Essa chave controla TODO o saldo da carteira. Use uma")
     log("          carteira dedicada com pouco Tezos, nunca a principal.")
 
-    domain = input("Dominio Tezos (Enter = politicagem.tez): ").strip() or "politicagem.tez"
+    raw_domain = input(f"Dominio Tezos (Enter = {domain}): ").strip() or domain
+    # Evita o erro classico de colar a chave edsk no campo do dominio.
+    if raw_domain.lower().startswith(("edsk", "tz1", "tz2", "tz3", "kt1")):
+        log("[AVISO] Isso parece uma chave/endereco Tezos, nao um dominio.")
+        log("         O dominio tem formato 'seunome.tez'. Tente novamente.")
+        raw_domain = input(f"Dominio Tezos (Enter = {domain}): ").strip() or domain
+    domain = raw_domain
+
     secret = ask_secret("TEZOS_SECRET_KEY (edsk...)")
     if not secret:
         return
@@ -813,12 +864,12 @@ def configure_tezos() -> None:
         log("         cd tezos && node update_domain.js --verify-key")
 
 
-def install_snapshot_timer() -> None:
+def install_snapshot_timer(os_type: str | None = None) -> None:
     """
     Cria o timer systemd de usuario que roda generate_snapshot.sh
     4x ao dia (09h, 12h, 16h e 00h). Somente Linux.
     """
-    if detect_os() != "linux" or shutil.which("systemctl") is None:
+    if (os_type or detect_os()) != "linux" or shutil.which("systemctl") is None:
         log("Agendamento automatico disponivel apenas no Linux (systemd).")
         return
 
@@ -866,7 +917,7 @@ WantedBy=timers.target
         log(f"[AVISO] Nao foi possivel habilitar o timer: {exc}")
 
 
-def configure_snapshot_services() -> None:
+def configure_snapshot_services(os_type: str) -> None:
     """Etapa interativa de credenciais e agendamento de snapshots."""
     existing = read_env_values()
     has_pinata = bool(existing.get("PINATA_JWT") or (existing.get("PINATA_API_KEY") and existing.get("PINATA_API_SECRET")))
@@ -886,7 +937,7 @@ def configure_snapshot_services() -> None:
         log("[OK] Tezos ja configurado — etapa pulada.")
 
     if ask_yes_no("Agendar snapshots automaticos 4x ao dia (09h, 12h, 16h, 00h)?", default=True):
-        install_snapshot_timer()
+        install_snapshot_timer(os_type)
 
 
 def install_electron_dependencies() -> None:
@@ -955,6 +1006,9 @@ def run_onboarding(auto: bool, skip_ipfs: bool = False) -> None:
     explain_project()
     ensure_env_file()
 
+    os_type = detect_os() if auto else confirm_os()
+    print_os_instructions(os_type)
+
     do_python = True
     do_electron = True
     do_ipfs = True
@@ -991,7 +1045,7 @@ def run_onboarding(auto: bool, skip_ipfs: bool = False) -> None:
             log("        Instale manualmente em: https://docs.ipfs.io/install/")
 
     if not auto and do_ipfs:
-        configure_snapshot_services()
+        configure_snapshot_services(os_type)
 
     if do_electron:
         install_electron_dependencies()
