@@ -52,9 +52,23 @@ IPFS_GATEWAY_URL="${IPFS_GATEWAY_URL:-https://ipfs.io}"
 IPFS_OUTPUT=$(ipfs add -r --cid-version 1 "$SNAPSHOT_DIR")
 ROOT_CID=$(echo "$IPFS_OUTPUT" | tail -n 1 | awk '{print $2}')
 
+# Pin remoto no Pinata (opcional): torna o CID alcancavel pelos gateways
+# publicos mesmo com o no IPFS local atras de NAT. DEVE rodar ANTES do
+# update_snapshot_cid.sh, pois o CID precisa cobrir o conteudo pinado —
+# gravar o CID no metadata depois do add ja altera o hash do diretorio.
+if [ -f "./pinata_pin.py" ] && [ -n "$ROOT_CID" ]; then
+    python3 ./pinata_pin.py pin "$ROOT_CID" "$(basename "$SNAPSHOT_DIR")" "$SNAPSHOT_DIR" || true
+fi
+
 # Registrar automaticamente o CID nos metadados para que o calendário de edições o reconheça
 if [ -f "./update_snapshot_cid.sh" ] && [ -n "$ROOT_CID" ]; then
     ./update_snapshot_cid.sh "$SNAPSHOT_DIR" "$ROOT_CID" >/dev/null 2>&1 || true
+fi
+
+# Atualizar o dominio .tez (Tezos Domains) para o novo CID, se configurado.
+# Requer TEZOS_SECRET_KEY no .env e node_modules instalados em tezos/.
+if [ -f "./tezos/update_domain.js" ] && [ -d "./tezos/node_modules" ] && [ -n "$ROOT_CID" ]; then
+    (cd tezos && node update_domain.js "$ROOT_CID") || true
 fi
 
 echo "[OK] Upload concluído!"

@@ -195,16 +195,55 @@ ipfs id | grep -E "webrtc|webtransport"
 5. Cole o CID no formato: `ipfs://QmXyZ...`
 6. Confirme a operação (paga gas em XTZ)
 
-## Agendamento Automático (Cron)
+## Agendamento Automático (systemd user timer)
 
-Para gerar snapshots automaticamente a cada 24h:
+O projeto já vem configurado para rodar 4x ao dia (09h, 12h, 16h e 00h) via
+systemd user timer, gerando o snapshot, subindo para o IPFS, pinando no
+Pinata e atualizando o CID no domínio `.tez` automaticamente.
+
+```bash
+# Status do agendamento
+systemctl --user list-timers politicagem-snapshot.timer
+
+# Logs da execução
+journalctl --user -u politicagem-snapshot.service -f
+
+# Execução manual (sem esperar o timer)
+systemctl --user start politicagem-snapshot.service
+
+# Desativar / reativar
+systemctl --user disable --now politicagem-snapshot.timer
+systemctl --user enable --now politicagem-snapshot.timer
+```
+
+O timer usa `Persistent=true`: se o PC estiver desligado na hora marcada,
+a execução acontece na próxima vez que o sistema subir.
+
+### Requisito para a atualização automática do `.tez`
+
+Preencha no `.env` a chave da carteira **dona** do domínio:
+
+```
+TEZOS_SECRET_KEY=edsk...
+```
+
+O script `tezos/update_domain.js` chama o entrypoint `update_record` do
+Tezos Domains via RPC público (não precisa de nó Octez). Cada atualização
+custa uma fração de tez — com 4 execuções/dia, alguns poucos tez duram
+meses. Para testar sem gastar tez:
+
+```bash
+cd tezos && node update_domain.js <cid> --dry-run
+```
+
+Se preferir agendar por cron em vez do systemd:
 
 ```bash
 # Adicionar ao crontab
 crontab -e
 
-# Linha para executar à meia-noite todos os dias
-0 0 * * * cd /caminho/para/politicagem && ./generate_snapshot.sh >> snapshots.log 2>&1
+# 4x ao dia: 09h, 12h, 16h e 00h
+0 9,12,16,0 * * * cd /caminho/para/politicagem && ./generate_snapshot.sh >> snapshots.log 2>&1
 ```
 
 ## Verificação
