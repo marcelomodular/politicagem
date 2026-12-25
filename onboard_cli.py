@@ -34,6 +34,14 @@ P      OOO   LLLLL  III    T    III   CCCC  A   A   GGG   EEEE  M   M
 """
 
 
+ENV_PATH = ROOT_DIR / ".env"
+ENV_EXAMPLE_PATH = ROOT_DIR / ".env.example"
+TEZOS_DIR = ROOT_DIR / "tezos"
+UPDATE_DOMAIN_SCRIPT = TEZOS_DIR / "update_domain.js"
+SNAPSHOT_TIMER_SERVICE = "politicagem-snapshot.service"
+SNAPSHOT_TIMER_NAME = "politicagem-snapshot.timer"
+
+
 def log(message: str) -> None:
     print(message, flush=True)
 
@@ -548,6 +556,339 @@ def make_snapshot_script_executable() -> None:
         log("[OK] Script generate_snapshot.sh tornado executavel.")
 
 
+# ---------------------------------------------------------------------------
+# Configuracao de credenciais (.env) — Pinata e Tezos Domains
+#
+# Regras de seguranca (projeto open source):
+#  - Segredos sao lidos com getpass (sem eco no terminal) e nunca impressos.
+#  - O .env recebe permissao 0600 e ja consta no .gitignore.
+#  - Nunca gravamos segredos em arquivos de codigo ou logs.
+# ---------------------------------------------------------------------------
+
+
+def ensure_env_file() -> None:
+    """
+    Cria o .env a partir do .env.example na primeira execucao.
+
+    Cada clone/instalacao tem seu proprio .env com credenciais proprias —
+    o arquivo nunca e versionado (.gitignore) e fica com permissao 0600.
+    """
+    if ENV_PATH.exists():
+        return
+
+    if ENV_EXAMPLE_PATH.is_file():
+        shutil.copyfile(str(ENV_EXAMPLE_PATH), str(ENV_PATH))
+    else:
+        ENV_PATH.write_text("", encoding="utf-8")
+
+    try:
+        os.chmod(str(ENV_PATH), 0o600)
+    except OSError:
+        pass
+
+    log(f"[OK] {ENV_PATH.name} criado a partir do .env.example (permissao 0600).")
+    log("     Preencha PINATA_* e TEZOS_SECRET_KEY quando chegar na etapa de configuracao.")
+
+
+def read_env_values() -> dict[str, str]:
+    """Le o .env atual como dict KEY=VALUE (sem sobrescrever com ambiente)."""
+    values: dict[str, str] = {}
+    if not ENV_PATH.is_file():
+        return values
+    try:
+        for line in ENV_PATH.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            values[key.strip()] = value.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return values
+
+
+def upsert_env_values(updates: dict[str, str]) -> None:
+    """
+    Grava/atualiza chaves no .env preservando comentarios e chaves nao
+    relacionadas. Remove do dict `updates` o que ja existir identico.
+    """
+    if not updates:
+        return
+
+    lines = (
+        ENV_PATH.read_text(encoding="utf-8").splitlines()
+        if ENV_PATH.is_file()
+        else []
+    )
+
+    remaining = dict(updates)
+    out: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            key = stripped.split("=", 1)[0].strip()
+            if key in remaining and remaining[key]:
+                out.append(f"{key}={remaining.pop(key)}")
+                continue
+        out.append(line)
+
+    for key, value in remaining.items():
+        if value:
+            out.append(f"{key}={value}")
+
+    ENV_PATH.write_text("\n".join(out) + "\n", encoding="utf-8")
+    try:
+        os.chmod(str(ENV_PATH), 0o600)
+    except OSError:
+        pass
+    log(f"[OK] Credenciais gravadas em {ENV_PATH} (permissao 0600).")
+
+
+def ask_secret(prompt: str, allow_empty: bool = False) -> str:
+    """Le um segredo sem eco. Nunca e impresso nem logado."""
+    import getpass
+
+    while True:
+        value = getpass.getpass(f"{prompt}: ").strip()
+        if value or allow_empty:
+            return value
+        if ask_yes_no("Deixar em branco para pular?", default=True):
+            return ""
+
+
+def verify_pinata_credentials(jwt: str = "", api_key: str = "", api_secret: str = "") -> bool:
+    """Testa as credenciais Pinata contra /data/testAuthentication."""
+    import urllib.request
+
+    headers = {}
+    if jwt:
+        headers["Authorization"] = f"Bearer {jwt}"
+    else:
+        headers["pinata_api_key"] = api_key
+        headers["pinata_secret_api_key"] = api_secret
+
+    request = urllib.request.Request(
+        "https://api.pinata.cloud/data/testAuthentication",
+        headers=headers,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return response.status == 200
+    except Exception:
+        return False
+
+
+def configure_pinata() -> None:
+    """Coleta credenciais do Pinata e grava no .env, com teste de autenticacao."""
+    existing = read_env_values()
+    updates: dict[str, str] = {}
+
+    has_jwt = bool(existing.get("PINATA_JWT"))
+    has_keys = bool(existing.get("PINATA_API_KEY") and existing.get("PINATA_API_SECRET"))
+
+    if has_jwt or has_keys:
+        log("[OK] Pinata ja configurado no .env.")
+        if not ask_yes_no("Testar credenciais Pinata agora?", default=True):
+            return
+        ok = verify_pinata_credentials(
+            jwt=existing.get("PINATA_JWT", ""),
+            api_key=existing.get("PINATA_API_KEY", ""),
+            api_secret=existing.get("PINATA_API_SECRET", ""),
+        )
+        log("[OK] Credenciais Pinata validas." if ok else "[AVISO] Credenciais Pinata recusadas pelo Pinata.")
+        return
+
+    log("\n--- Pinata (pin remoto do snapshot no IPFS) ---")
+    log("O JWT (API v3) faz upload direto dos arquivos e e o recomendado.")
+    log("API Key + Secret tambem funcionam, mas dependem do no IPFS local.")
+
+    if ask_yes_no("Usar PINATA_JWT?", default=True):
+        jwt = ask_secret("Cole o PINATA_JWT (jwt.io -> pinata.cloud)")
+        if not jwt:
+            return
+        updates["PINATA_JWT"] = jwt
+        upsert_env_values(updates)
+        if verify_pinata_credentials(jwt=jwt):
+            log("[OK] PINATA_JWT valido.")
+        else:
+            log("[AVISO] Pinata recusou o JWT — confira se copiou completo.")
+        return
+
+    api_key = ask_secret("PINATA_API_KEY")
+    api_secret = ask_secret("PINATA_API_SECRET")
+    if not api_key or not api_secret:
+        log("[AVISO] Credenciais incompletas; nada foi gravado.")
+        return
+    updates["PINATA_API_KEY"] = api_key
+    updates["PINATA_API_SECRET"] = api_secret
+    upsert_env_values(updates)
+    if verify_pinata_credentials(api_key=api_key, api_secret=api_secret):
+        log("[OK] Credenciais Pinata validas.")
+    else:
+        log("[AVISO] Pinata recusou as credenciais — confira se copiou completo.")
+
+
+def install_tezos_dependencies() -> bool:
+    """Instala dependencias node do tezos/ (Taquito) se ainda nao existirem."""
+    if not UPDATE_DOMAIN_SCRIPT.is_file():
+        return False
+    if (TEZOS_DIR / "node_modules" / "@taquito").is_dir():
+        return True
+    npm = shutil.which("npm") or shutil.which("npm.cmd")
+    node = shutil.which("node") or shutil.which("node.cmd")
+    if not npm or not node:
+        log("[AVISO] Node.js/npm nao encontrado; atualizacao do .tez fica manual.")
+        return False
+    try:
+        run_command([npm, "install"], cwd=TEZOS_DIR)
+        return True
+    except Exception as exc:
+        log(f"[AVISO] Falha ao instalar dependencias tezos/: {exc}")
+        return False
+
+
+def verify_tezos_key(domain: str) -> bool:
+    """Roda `node update_domain.js --verify-key` para confirmar que a chave e owner do dominio."""
+    node = shutil.which("node") or shutil.which("node.cmd")
+    if not node or not UPDATE_DOMAIN_SCRIPT.is_file():
+        return False
+    try:
+        result = subprocess.run(
+            [node, str(UPDATE_DOMAIN_SCRIPT), "--verify-key"],
+            cwd=str(TEZOS_DIR),
+            env={**os.environ, "TEZOS_DOMAIN": domain},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        for line in (result.stdout + result.stderr).splitlines():
+            if line.strip():
+                log(f"     {line.strip()}")
+        return result.returncode == 0
+    except Exception as exc:
+        log(f"[AVISO] Nao foi possivel verificar a chave: {exc}")
+        return False
+
+
+def configure_tezos() -> None:
+    """Coleta a chave edsk do dominio .tez e grava no .env."""
+    existing = read_env_values()
+    updates: dict[str, str] = {}
+
+    if existing.get("TEZOS_SECRET_KEY"):
+        log("[OK] TEZOS_SECRET_KEY ja configurada no .env.")
+        if ask_yes_no("Verificar se a chave e dona do dominio agora?", default=True):
+            domain = existing.get("TEZOS_DOMAIN", "politicagem.tez")
+            if verify_tezos_key(domain):
+                log("[OK] Chave confirmada como owner do dominio.")
+        return
+
+    log("\n--- Tezos Domains (atualizacao automatica do CID) ---")
+    log("A chave edsk da carteira DONA do dominio permite atualizar o CID.")
+    log("[ATENCAO] Essa chave controla TODO o saldo da carteira. Use uma")
+    log("          carteira dedicada com pouco Tezos, nunca a principal.")
+
+    domain = input("Dominio Tezos (Enter = politicagem.tez): ").strip() or "politicagem.tez"
+    secret = ask_secret("TEZOS_SECRET_KEY (edsk...)")
+    if not secret:
+        return
+    if not secret.startswith("edsk"):
+        if not ask_yes_no("Nao parece uma chave edsk. Gravar mesmo assim?", default=False):
+            return
+
+    updates["TEZOS_SECRET_KEY"] = secret
+    if domain != "politicagem.tez":
+        updates["TEZOS_DOMAIN"] = domain
+    upsert_env_values(updates)
+
+    if install_tezos_dependencies():
+        if verify_tezos_key(domain):
+            log("[OK] Chave confirmada como owner do dominio.")
+        else:
+            log("[AVISO] A chave NAO corresponde ao owner do dominio (ou a verificacao falhou).")
+            log("         Revise TEZOS_SECRET_KEY no .env antes de confiar na automacao.")
+    else:
+        log("[AVISO] Sem Node.js as dependencias Taquito nao foram instaladas.")
+        log("         Rode 'npm install' em tezos/ e verifique com:")
+        log("         cd tezos && node update_domain.js --verify-key")
+
+
+def install_snapshot_timer() -> None:
+    """
+    Cria o timer systemd de usuario que roda generate_snapshot.sh
+    4x ao dia (09h, 12h, 16h e 00h). Somente Linux.
+    """
+    if detect_os() != "linux" or shutil.which("systemctl") is None:
+        log("Agendamento automatico disponivel apenas no Linux (systemd).")
+        return
+
+    home = str(Path.home())
+    ipfs_bin = shutil.which("ipfs") or f"{home}/.local/bin/ipfs"
+    unit_dir = Path(home) / ".config" / "systemd" / "user"
+    unit_dir.mkdir(parents=True, exist_ok=True)
+
+    service_path = unit_dir / SNAPSHOT_TIMER_SERVICE
+    timer_path = unit_dir / SNAPSHOT_TIMER_NAME
+
+    service_path.write_text(
+        f"""[Unit]
+Description=Politicagem: gerar snapshot estatico e publicar (IPFS + Pinata + Tezos Domains)
+
+[Service]
+Type=oneshot
+WorkingDirectory={ROOT_DIR}
+Environment="PATH={home}/.local/bin:/usr/local/bin:/usr/bin:/bin"
+ExecStart={ROOT_DIR / 'generate_snapshot.sh'}
+TimeoutStartSec=3600
+""",
+        encoding="utf-8",
+    )
+    timer_path.write_text(
+        """[Unit]
+Description=Politicagem: snapshot 4x ao dia (09h, 12h, 16h e 00h)
+
+[Timer]
+OnCalendar=*-*-* 09,12,16,00:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+""",
+        encoding="utf-8",
+    )
+
+    try:
+        run_command(["systemctl", "--user", "daemon-reload"])
+        run_command(["systemctl", "--user", "enable", "--now", SNAPSHOT_TIMER_NAME])
+        log("[OK] Timer de snapshots instalado (09h, 12h, 16h e 00h).")
+        log("     Logs: journalctl --user -u politicagem-snapshot.service -f")
+    except Exception as exc:
+        log(f"[AVISO] Nao foi possivel habilitar o timer: {exc}")
+
+
+def configure_snapshot_services() -> None:
+    """Etapa interativa de credenciais e agendamento de snapshots."""
+    existing = read_env_values()
+    has_pinata = bool(existing.get("PINATA_JWT") or (existing.get("PINATA_API_KEY") and existing.get("PINATA_API_SECRET")))
+    has_tezos = bool(existing.get("TEZOS_SECRET_KEY"))
+
+    log("\n--- Configuracao de snapshots (credenciais proprias deste clone) ---")
+    log("Cada instancia usa seu proprio .env: Pinata, dominio .tez e carteira.")
+
+    if not has_pinata and ask_yes_no("Configurar Pinata agora?", default=True):
+        configure_pinata()
+    elif has_pinata:
+        log("[OK] Pinata ja configurado — etapa pulada.")
+
+    if not has_tezos and ask_yes_no("Configurar atualizacao automatica do dominio .tez?", default=True):
+        configure_tezos()
+    elif has_tezos:
+        log("[OK] Tezos ja configurado — etapa pulada.")
+
+    if ask_yes_no("Agendar snapshots automaticos 4x ao dia (09h, 12h, 16h, 00h)?", default=True):
+        install_snapshot_timer()
+
+
 def install_electron_dependencies() -> None:
     npm_cmd = shutil.which("npm") or shutil.which("npm.cmd")
     if not npm_cmd:
@@ -612,6 +953,7 @@ $Shortcut.Save()
 
 def run_onboarding(auto: bool, skip_ipfs: bool = False) -> None:
     explain_project()
+    ensure_env_file()
 
     do_python = True
     do_electron = True
@@ -648,6 +990,9 @@ def run_onboarding(auto: bool, skip_ipfs: bool = False) -> None:
             log(f"[AVISO] Nao foi possivel instalar IPFS automaticamente: {exc}")
             log("        Instale manualmente em: https://docs.ipfs.io/install/")
 
+    if not auto and do_ipfs:
+        configure_snapshot_services()
+
     if do_electron:
         install_electron_dependencies()
         log("[OK] Dependencias Electron instaladas.")
@@ -666,6 +1011,8 @@ def run_onboarding(auto: bool, skip_ipfs: bool = False) -> None:
     log("\nSnapshots estaticos para IPFS:")
     log("   Gerar snapshot: ./generate_snapshot.sh")
     log("   Ou manualmente: python snapshot_generator.py")
+    log("\nCredenciais (Pinata/Tezos) ficam no arquivo .env (nao comitar).")
+    log("   Reconfigurar depois: python onboard_cli.py")
     log("\nPara IPFS, o daemon ja sobe automaticamente via servico (Linux).")
     log("   Se precisar iniciar manualmente: ipfs daemon")
     log("   IPFS_GATEWAY_URL foi gravado no seu perfil do shell.")
