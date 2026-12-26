@@ -222,6 +222,64 @@ Para registrar o CID de uma edição no acervo:
 
 ---
 
+## Publicação automática
+
+O `generate_snapshot.sh` encadeia todo o pipeline a cada execução:
+
+```
+snapshot_generator.py → ipfs add → pinata_pin.py → update_snapshot_cid.sh → tezos/update_domain.js
+```
+
+1. Gera o snapshot estático em `static_snapshots/<timestamp>/`
+2. Faz `ipfs add -r` no daemon Kubo local
+3. Sobe o CID para o **Pinata** (`pinata_pin.py`) e des pina os anteriores,
+   mantendo só o mais recente — estado em `pinata_pins.json`
+4. Atualiza `politicagem.tez` on-chain via **Tezos Domains**
+   (`web:content_url = ipfs://<CID>/`), para que `https://politicagem.tez.page/`
+   sirva sempre a edição mais recente
+
+Credenciais ficam no `.env` (nunca commitado, `chmod 600`):
+
+```
+PINATA_API_KEY / PINATA_API_SECRET / PINATA_JWT
+TEZOS_SECRET_KEY   # edsk... da carteira dona do domínio
+TEZOS_DOMAIN       # default: politicagem.tez
+IPFS_GATEWAY_URL   # default: https://ipfs.filebase.io
+```
+
+No Linux, o `onboard_cli.py` pode criar o timer systemd
+`politicagem-snapshot.timer` (4x/dia: 09h, 12h, 16h e 00h). Logs:
+`journalctl --user -u politicagem-snapshot.service`.
+
+> **Atenção:** o `web:content_url` precisa ser `ipfs://<CID>/` — o content
+> service do tez.page só tem provider para os schemes `ipfs`/`ipns`, e
+> `web:redirect_url` tem precedência sobre `content_url` (se as duas
+> existirem, o domínio só redireciona). Os valores do data map são bytes
+> de `JSON.stringify(valor)` — o script já cuida disso.
+
+### Múltiplos nós (preparado, ainda não implementado)
+
+A arquitetura já deixa a base para uma federação de nós:
+
+- **Fonte da verdade on-chain**: o `politicagem.tez` aponta para o CID mais
+  recente — qualquer nó pode descobrir a última edição resolvendo o domínio
+  (via TzKT `api.tzkt.io/v1/domains/politicagem.tez` ou o indexer
+  `api.tezos.domains/graphql`).
+- **Estado de pins**: `pinata_pins.json` registra CIDs e status no Pinata.
+- **Isolamento por clone**: cada instalação tem seu próprio `.env`, gateway,
+  domínio e timer — credenciais nunca vão pelo git.
+
+O que falta para nós múltiplos funcionarem de verdade:
+
+- Um mecanismo de descoberta do "último CID" para nós que não são os
+  publicadores (ex.: IPNS, ou um arquivo `latest` pinado).
+- Regra de coordenação para não haver dois publicadores disputando o mesmo
+  domínio/Pinata — hoje, duas máquinas com as mesmas credenciais competem
+  pelo "último pinado" e pelo `politicagem.tez`.
+- Idealmente, cada clone público teria seu próprio domínio `.tez`.
+
+---
+
 ## Contribuindo
 
 Quer adicionar uma nova fonte? Basta editar `news_sources.json` e incluir a URL do feed RSS e o nome do veículo:
@@ -273,4 +331,7 @@ O onboarding:
 - instala e configura IPFS automaticamente (Linux, macOS, Windows);
 - torna o script de snapshot executavel;
 - instala dependencias Electron;
-- cria atalho na Area de Trabalho (Windows) usando o icone `electron-app/assets/politicagem-p.ico`.
+- cria atalho na Area de Trabalho (Windows) usando o icone `electron-app/assets/politicagem-p.ico`;
+- cria o `.env` a partir do `.env.example` com permissao restrita;
+- configura credenciais Pinata e Tezos Domains (com verificacao on-chain da chave);
+- oferece o agendamento dos snapshots 4x ao dia (systemd no Linux).
