@@ -146,6 +146,7 @@ async function main() {
 
   const recordData = record.data || {};
   const unchanged =
+    !force &&
     recordData['web:content_url'] === targetUrl &&
     REMOVED_KEYS.every((k) => !(k in recordData));
   if (unchanged) {
