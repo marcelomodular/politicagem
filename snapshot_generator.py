@@ -227,7 +227,7 @@ def extract_article_content(url):
         }
 
 
-def generate_static_snapshot(output_dir=None, limit_per_source=5, extract_articles=True):
+def generate_static_snapshot(output_dir=None, limit_per_source=3, extract_articles=True):
     """
     Gera um snapshot estático do Politicagem.
     
@@ -371,7 +371,7 @@ if __name__ == "__main__":
     
     parser = argparse.ArgumentParser(description="Gerar snapshot estático do Politicagem")
     parser.add_argument("--output", "-o", help="Diretório de saída")
-    parser.add_argument("--limit", "-l", type=int, default=5, help="Limite de notícias por fonte")
+    parser.add_argument("--limit", "-l", type=int, default=3, help="Limite de notícias por fonte")
     parser.add_argument("--no-extract", action="store_true", help="Não extrair conteúdo dos artigos")
     
     args = parser.parse_args()
