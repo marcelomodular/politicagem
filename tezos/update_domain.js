@@ -17,7 +17,6 @@
  *   TEZOS_DOMAIN       dominio a atualizar (default: politicagem.tez)
  *   TEZOS_RPC          RPC Tezos (default: https://rpc.tzbeta.net)
  *   TZKT_API           indexador para leitura do registro (default: https://api.tzkt.io)
- *   IPFS_GATEWAY_URL   gateway usado no link publico (default: https://ipfs.filebase.io)
  *   UPDATE_RECORD_ADDR contrato proxy (default: mainnet NameRegistry.UpdateRecord)
  */
 
@@ -30,12 +29,12 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const UPDATE_RECORD_ADDR =
   process.env.UPDATE_RECORD_ADDR ||
   'KT1H1MqmUM4aK9i1833EBmYCCEfkbt6ZdSBc'; // NameRegistry.UpdateRecord (mainnet)
-// web:content_url alimenta o content service (politicagem.tez.page);
-// web:redirect_url e o redirect classico do dominio.
-const CONTENT_KEYS = {
-  'web:content_url': (cid, gateway) => `${gateway}/ipfs/${cid}/`,
-  'web:redirect_url': (cid, gateway) => `${gateway}/ipfs/${cid}`,
-};
+// web:content_url alimenta o content service (politicagem.tez.page) e deve
+// usar o scheme ipfs:// — o servidor so tem provider para ipfs/ipns.
+// web:redirect_url tem precedencia sobre content_url no content service,
+// entao e removido do registro para o site ser servido no proprio .tez.page.
+const CONTENT_URL = (cid) => `ipfs://${cid}/`;
+const REMOVED_KEYS = ['web:redirect_url'];
 const ACTIVE_PIN_STATUSES = new Set([
   'new',
   'already_pinned',
@@ -103,8 +102,7 @@ async function main() {
   const domain = env('TEZOS_DOMAIN', 'politicagem.tez');
   const rpc = env('TEZOS_RPC', 'https://rpc.tzbeta.net');
   const tzktApi = env('TZKT_API', 'https://api.tzkt.io').replace(/\/$/, '');
-  // ipfs.io foi desligado; filebase.io e um gateway publico que serve HTML.
-  const gateway = env('IPFS_GATEWAY_URL', 'https://ipfs.filebase.io').replace(/\/$/, '');
+  // ipfs.io foi desligado; filebase.io e o gateway que o content server usa.
   const secretKey = env('TEZOS_SECRET_KEY');
 
   // Verifica se a chave configurada corresponde ao owner do dominio,
@@ -126,7 +124,7 @@ async function main() {
     process.exit(1);
   }
 
-  const targetUrl = `${gateway}/ipfs/${cid}`;
+  const targetUrl = CONTENT_URL(cid);
 
   // So publica na chain o que de fato esta pinado no Pinata, para o dominio
   // nunca apontar para um CID que os gateways publicos nao alcancam.
@@ -146,11 +144,10 @@ async function main() {
     throw new Error(`Registro de ${domain} sem owner — verifique o dominio no TzKT.`);
   }
 
-  const targets = Object.fromEntries(
-    Object.entries(CONTENT_KEYS).map(([k, fn]) => [k, fn(cid, gateway)])
-  );
   const recordData = record.data || {};
-  const unchanged = Object.entries(targets).every(([k, v]) => recordData[k] === v);
+  const unchanged =
+    recordData['web:content_url'] === targetUrl &&
+    REMOVED_KEYS.every((k) => !(k in recordData));
   if (unchanged) {
     console.log(`[OK] ${domain} ja aponta para ${targetUrl} — nada a fazer.`);
     process.exit(0);
@@ -158,11 +155,10 @@ async function main() {
 
   const data = {};
   for (const [k, v] of Object.entries(recordData)) {
+    if (REMOVED_KEYS.includes(k)) continue;
     data[k] = hex(String(v));
   }
-  for (const [k, v] of Object.entries(targets)) {
-    data[k] = hex(v);
-  }
+  data['web:content_url'] = hex(targetUrl);
 
   const params = {
     name: hex(domain),
@@ -174,8 +170,9 @@ async function main() {
   console.log(`Dominio: ${domain}`);
   console.log(`Owner:   ${owner}`);
   console.log(`CID:     ${cid}`);
-  for (const [k, v] of Object.entries(targets)) {
-    console.log(`  ${k}: ${recordData[k] || '(vazio)'} -> ${v}`);
+  console.log(`  web:content_url: ${recordData['web:content_url'] || '(vazio)'} -> ${targetUrl}`);
+  for (const k of REMOVED_KEYS) {
+    if (k in recordData) console.log(`  ${k}: ${recordData[k]} -> (removido)`);
   }
 
   const tezos = new TezosToolkit(rpc);
