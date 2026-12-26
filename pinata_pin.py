@@ -90,13 +90,48 @@ def _api_request(method: str, path: str, api_key: str, api_secret: str, payload:
         return 0, {"error": str(error)}
 
 
+def _pinning_headers() -> dict[str, str]:
+    """Auth para a API /pinning/*: prefere API key/secret, senao JWT (Bearer)."""
+    creds = get_credentials()
+    if creds:
+        return {
+            "pinata_api_key": creds[0],
+            "pinata_secret_api_key": creds[1],
+            "Content-Type": "application/json",
+        }
+    jwt = get_jwt()
+    if jwt:
+        return {"Authorization": f"Bearer {jwt}", "Content-Type": "application/json"}
+    return {}
+
+
+def _pinning_request(method: str, path: str, payload: dict | None = None):
+    headers = _pinning_headers()
+    if not headers:
+        return 0, {"error": "sem credenciais Pinata"}
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    request = urllib.request.Request(
+        f"{PINATA_API}{path}", data=data, headers=headers, method=method
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+            body = response.read().decode("utf-8")
+            return response.status, json.loads(body) if body else {}
+    except urllib.error.HTTPError as error:
+        body = error.read().decode("utf-8", errors="replace")
+        try:
+            return error.code, json.loads(body)
+        except ValueError:
+            return error.code, {"error": body}
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        return 0, {"error": str(error)}
+
+
 def pin_by_hash(api_key: str, api_secret: str, cid: str, name: str) -> tuple[bool, str]:
     """Pede ao Pinata para buscar o CID na rede IPFS e reter os blocos."""
-    status, body = _api_request(
+    status, body = _pinning_request(
         "POST",
         "/pinning/pinByHash",
-        api_key,
-        api_secret,
         {"hashToPin": cid, "pinataMetadata": {"name": name}},
     )
     if status == 200 and body.get("status") in {"new", "already_pinned", "pinning", "prechecking", "pinned"}:
@@ -106,11 +141,9 @@ def pin_by_hash(api_key: str, api_secret: str, cid: str, name: str) -> tuple[boo
 
 def unpin_by_hash(api_key: str, api_secret: str, cid: str) -> tuple[bool, str]:
     """Remove o pin de um CID no Pinata (o conteudo continua existindo na rede)."""
-    status, body = _api_request(
+    status, body = _pinning_request(
         "DELETE",
         "/pinning/unpin",
-        api_key,
-        api_secret,
         {"hashes": [cid]},
     )
     if status == 200:
@@ -309,7 +342,7 @@ def cmd_pin(cid: str, name: str, directory: str | None = None) -> int:
             return 1
         mark_pinned(cid, name, "uploaded")
         print(f"[OK] Pinata upload: {cid} ({name})")
-    elif creds:
+    elif creds or jwt:
         ok, detail = pin_by_hash(api_key, api_secret, cid, name)
         if not ok:
             mark_pinned(cid, name, f"falhou: {detail}")
@@ -318,11 +351,11 @@ def cmd_pin(cid: str, name: str, directory: str | None = None) -> int:
         mark_pinned(cid, name, detail)
         print(f"[OK] Pinata: {cid} ({name}) -> {detail}")
     else:
-        print("[ERRO] PINATA_JWT necessaria para upload de diretorio", file=sys.stderr)
+        print("[ERRO] PINATA_JWT ou PINATA_API_KEY/SECRET necessarios", file=sys.stderr)
         return 1
 
     unpin_failures = 0
-    if creds:
+    if creds or jwt:
         unpin_failures += unpin_all_except(api_key, api_secret, cid)
     if jwt:
         unpin_failures += unpin_stale_v3_files(jwt, cid)
@@ -368,7 +401,7 @@ def cmd_backfill() -> int:
     cid, name = latest
 
     # Garante que apenas o snapshot atual fique pinado no Pinata.
-    unpin_failures = unpin_all_except(api_key, api_secret, cid) if creds else 0
+    unpin_failures = unpin_all_except(api_key, api_secret, cid) if (creds or jwt) else 0
 
     dir_path = get_snapshots_dir() / name
     if dir_path.is_dir() and jwt:
@@ -388,14 +421,14 @@ def cmd_backfill() -> int:
         mark_pinned(cid, name, "uploaded")
         print(f"{name}: OK (upload) -> {cid}")
         unpin_failures += unpin_stale_v3_files(jwt, cid)
-    elif creds:
+    elif creds or jwt:
         ok, detail = pin_by_hash(api_key, api_secret, cid, name)
         mark_pinned(cid, name, detail if ok else f"falhou: {detail}")
         print(f"{name}: {'OK' if ok else 'FALHOU'} ({detail})")
         if not ok:
             return 1
     else:
-        print("[ERRO] PINATA_JWT necessaria para upload de diretorio", file=sys.stderr)
+        print("[ERRO] PINATA_JWT ou PINATA_API_KEY/SECRET necessarios", file=sys.stderr)
         return 1
     return 1 if unpin_failures else 0
 
