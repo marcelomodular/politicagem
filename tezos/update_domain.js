@@ -30,7 +30,12 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const UPDATE_RECORD_ADDR =
   process.env.UPDATE_RECORD_ADDR ||
   'KT1H1MqmUM4aK9i1833EBmYCCEfkbt6ZdSBc'; // NameRegistry.UpdateRecord (mainnet)
-const CONTENT_KEY = 'web:redirect_url';
+// web:content_url alimenta o content service (politicagem.tez.page);
+// web:redirect_url e o redirect classico do dominio.
+const CONTENT_KEYS = {
+  'web:content_url': (cid) => `ipfs://${cid}/`,
+  'web:redirect_url': (cid, gateway) => `${gateway}/ipfs/${cid}`,
+};
 const ACTIVE_PIN_STATUSES = new Set([
   'new',
   'already_pinned',
@@ -140,17 +145,23 @@ async function main() {
     throw new Error(`Registro de ${domain} sem owner — verifique o dominio no TzKT.`);
   }
 
-  const currentUrl = (record.data || {})[CONTENT_KEY];
-  if (currentUrl === targetUrl) {
+  const targets = Object.fromEntries(
+    Object.entries(CONTENT_KEYS).map(([k, fn]) => [k, fn(cid, gateway)])
+  );
+  const recordData = record.data || {};
+  const unchanged = Object.entries(targets).every(([k, v]) => recordData[k] === v);
+  if (unchanged) {
     console.log(`[OK] ${domain} ja aponta para ${targetUrl} — nada a fazer.`);
     process.exit(0);
   }
 
   const data = {};
-  for (const [k, v] of Object.entries(record.data || {})) {
+  for (const [k, v] of Object.entries(recordData)) {
     data[k] = hex(String(v));
   }
-  data[CONTENT_KEY] = hex(targetUrl);
+  for (const [k, v] of Object.entries(targets)) {
+    data[k] = hex(v);
+  }
 
   const params = {
     name: hex(domain),
@@ -162,7 +173,9 @@ async function main() {
   console.log(`Dominio: ${domain}`);
   console.log(`Owner:   ${owner}`);
   console.log(`CID:     ${cid}`);
-  console.log(`URL:     ${currentUrl || '(vazio)'} -> ${targetUrl}`);
+  for (const [k, v] of Object.entries(targets)) {
+    console.log(`  ${k}: ${recordData[k] || '(vazio)'} -> ${v}`);
+  }
 
   const tezos = new TezosToolkit(rpc);
   if (!dryRun) {
