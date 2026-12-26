@@ -153,12 +153,15 @@ async function main() {
     process.exit(0);
   }
 
+  // Os valores do data map sao bytes de JSON (JSON.stringify antes do hex),
+  // conforme o client oficial (@tezos-domains/core). Sem as aspas o indexer
+  // devolve value=null e o tez.page nao resolve o dominio.
   const data = {};
   for (const [k, v] of Object.entries(recordData)) {
     if (REMOVED_KEYS.includes(k)) continue;
-    data[k] = hex(String(v));
+    data[k] = hex(JSON.stringify(v));
   }
-  data['web:content_url'] = hex(targetUrl);
+  data['web:content_url'] = hex(JSON.stringify(targetUrl));
 
   const params = {
     name: hex(domain),
