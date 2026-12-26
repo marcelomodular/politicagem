@@ -49,7 +49,7 @@ ipfs pin add QmXyZ...
 ```
 
 ### 4. Verificar no gateway
-Acesse: `https://ipfs.io/ipfs/QmXyZ...`
+Acesse: `https://ipfs.filebase.io/ipfs/QmXyZ...`
 
 > Se o gateway retornar **502 "Unable to stream content"**, seu nó não está
 > alcançável pela internet — veja a seção "Gateway público retorna 502" em
@@ -281,7 +281,7 @@ https://seudominio.eth
 
 ### Gateway público retorna 502 ("Unable to stream content")
 
-Sintoma: `https://ipfs.io/ipfs/<CID>` retorna 502 mesmo com o CID pinado e o
+Sintoma: `https://ipfs.filebase.io/ipfs/<CID>` retorna 502 mesmo com o CID pinado e o
 daemon rodando. Causa: o gateway acha o provider record mas não consegue
 baixar os blocos — o nó não é alcançável pela internet.
 

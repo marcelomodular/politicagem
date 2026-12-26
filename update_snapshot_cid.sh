@@ -9,7 +9,7 @@ fi
 
 SNAPSHOT_DIR="$1"
 IPFS_CID="$2"
-IPFS_GATEWAY_URL="${IPFS_GATEWAY_URL:-https://ipfs.io}"
+IPFS_GATEWAY_URL="${IPFS_GATEWAY_URL:-https://ipfs.filebase.io}"
 
 if [ ! -d "$SNAPSHOT_DIR" ]; then
     echo "[ERRO] Erro: Diretório $SNAPSHOT_DIR não encontrado"

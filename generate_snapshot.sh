@@ -48,7 +48,7 @@ if ! command -v ipfs >/dev/null 2>&1; then
     exit 0
 fi
 
-IPFS_GATEWAY_URL="${IPFS_GATEWAY_URL:-https://ipfs.io}"
+IPFS_GATEWAY_URL="${IPFS_GATEWAY_URL:-https://ipfs.filebase.io}"
 IPFS_OUTPUT=$(ipfs add -r --cid-version 1 "$SNAPSHOT_DIR")
 ROOT_CID=$(echo "$IPFS_OUTPUT" | tail -n 1 | awk '{print $2}')
 

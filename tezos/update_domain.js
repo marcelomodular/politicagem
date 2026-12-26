@@ -17,7 +17,7 @@
  *   TEZOS_DOMAIN       dominio a atualizar (default: politicagem.tez)
  *   TEZOS_RPC          RPC Tezos (default: https://rpc.tzbeta.net)
  *   TZKT_API           indexador para leitura do registro (default: https://api.tzkt.io)
- *   IPFS_GATEWAY_URL   gateway usado no link publico (default: https://ipfs.io)
+ *   IPFS_GATEWAY_URL   gateway usado no link publico (default: https://ipfs.filebase.io)
  *   UPDATE_RECORD_ADDR contrato proxy (default: mainnet NameRegistry.UpdateRecord)
  */
 
@@ -33,7 +33,7 @@ const UPDATE_RECORD_ADDR =
 // web:content_url alimenta o content service (politicagem.tez.page);
 // web:redirect_url e o redirect classico do dominio.
 const CONTENT_KEYS = {
-  'web:content_url': (cid) => `ipfs://${cid}/`,
+  'web:content_url': (cid, gateway) => `${gateway}/ipfs/${cid}/`,
   'web:redirect_url': (cid, gateway) => `${gateway}/ipfs/${cid}`,
 };
 const ACTIVE_PIN_STATUSES = new Set([
@@ -103,7 +103,8 @@ async function main() {
   const domain = env('TEZOS_DOMAIN', 'politicagem.tez');
   const rpc = env('TEZOS_RPC', 'https://rpc.tzbeta.net');
   const tzktApi = env('TZKT_API', 'https://api.tzkt.io').replace(/\/$/, '');
-  const gateway = env('IPFS_GATEWAY_URL', 'https://ipfs.io').replace(/\/$/, '');
+  // ipfs.io foi desligado; filebase.io e um gateway publico que serve HTML.
+  const gateway = env('IPFS_GATEWAY_URL', 'https://ipfs.filebase.io').replace(/\/$/, '');
   const secretKey = env('TEZOS_SECRET_KEY');
 
   // Verifica se a chave configurada corresponde ao owner do dominio,

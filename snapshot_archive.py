@@ -82,9 +82,9 @@ def ipfs_gateway_url() -> str:
 
     Configure com a variavel de ambiente IPFS_GATEWAY_URL, por exemplo:
         IPFS_GATEWAY_URL=https://dweb.link
-    O padrao e o gateway publico ipfs.io.
+    O padrao e o gateway publico ipfs.filebase.io (ipfs.io foi desligado).
     """
-    return os.getenv("IPFS_GATEWAY_URL", "https://ipfs.io").rstrip("/")
+    return os.getenv("IPFS_GATEWAY_URL", "https://ipfs.filebase.io").rstrip("/")
 
 
 def _extract_cid(raw_value) -> str | None:

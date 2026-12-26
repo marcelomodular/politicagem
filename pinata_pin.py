@@ -3,7 +3,7 @@
 Pin remoto dos snapshots IPFS no Pinata.
 
 O CID nao muda ao pinar em outro no — o Pinata passa a ser mais um provider
-do mesmo conteudo, e os gateways publicos (ipfs.io, Tezos Domains etc.)
+do mesmo conteudo, e os gateways publicos (ipfs.filebase.io, Tezos Domains etc.)
 conseguem baixar os blocos mesmo quando o no local esta atras de NAT.
 
 Apenas o snapshot mais recente fica pinado: ao pinar um novo CID, todos os
@@ -336,7 +336,7 @@ def _write_cid_to_metadata(snapshot_dir: Path, cid: str) -> None:
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return
-    gateway = os.getenv("IPFS_GATEWAY_URL", "https://ipfs.io").rstrip("/")
+    gateway = os.getenv("IPFS_GATEWAY_URL", "https://ipfs.filebase.io").rstrip("/")
     metadata["correct_cid"] = cid
     metadata["ipfs_gateway_url"] = f"{gateway}/ipfs/{cid}"
     metadata["local_gateway_url"] = f"http://localhost:8080/ipfs/{cid}"

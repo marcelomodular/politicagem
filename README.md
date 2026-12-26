@@ -76,7 +76,7 @@ EXTRACT_ARTICLES=false ./generate_snapshot.sh
 ### Acessar via IPFS
 
 Após o upload, você pode acessar via:
-- Gateway público: `https://ipfs.io/ipfs/<CID>`
+- Gateway público: `https://ipfs.filebase.io/ipfs/<CID>`
 - Gateway local: `http://localhost:8080/ipfs/<CID>`
 - **Gateway próprio**: configure `IPFS_GATEWAY_URL` para apontar para o seu gateway, ex:
   `IPFS_GATEWAY_URL=http://localhost:8080 ./generate_snapshot.sh`
