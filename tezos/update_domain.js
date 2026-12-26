@@ -65,7 +65,9 @@ const hex = (s) => Buffer.from(s, 'utf8').toString('hex');
 
 async function fetchDomainRecord(domain, tzktApi) {
   const url = `${tzktApi}/v1/domains/${encodeURIComponent(domain)}`;
-  const res = await fetch(url);
+  // Sem timeout o fetch() do Node pode esperar indefinidamente e travar o
+  // pipeline inteiro ate o TimeoutStartSec do systemd matar o servico.
+  const res = await fetch(url, { signal: AbortSignal.timeout(30000) });
   if (!res.ok) {
     throw new Error(`TzKT ${res.status} ao buscar ${domain}: ${await res.text()}`);
   }
