@@ -4,6 +4,14 @@
 
 set -e
 
+# Impede execucoes simultaneas (timer + manual) de disputar o Pinata e o
+# dominio .tez — dois pinata_pin.py paralelos despinam o upload um do outro.
+exec 9>"/tmp/politicagem-snapshot.lock"
+if ! flock -n 9; then
+    echo "[AVISO] Ja existe uma execucao em andamento — abortando."
+    exit 0
+fi
+
 # Configurações
 LIMIT_PER_SOURCE=${LIMIT_PER_SOURCE:-3}
 EXTRACT_ARTICLES=${EXTRACT_ARTICLES:-true}
@@ -57,7 +65,7 @@ ROOT_CID=$(echo "$IPFS_OUTPUT" | tail -n 1 | awk '{print $2}')
 # update_snapshot_cid.sh, pois o CID precisa cobrir o conteudo pinado —
 # gravar o CID no metadata depois do add ja altera o hash do diretorio.
 if [ -f "./pinata_pin.py" ] && [ -n "$ROOT_CID" ]; then
-    python3 ./pinata_pin.py pin "$ROOT_CID" "$(basename "$SNAPSHOT_DIR")" "$SNAPSHOT_DIR" || true
+    python3 -u ./pinata_pin.py pin "$ROOT_CID" "$(basename "$SNAPSHOT_DIR")" "$SNAPSHOT_DIR" || true
 fi
 
 # Registrar automaticamente o CID nos metadados para que o calendário de edições o reconheça
