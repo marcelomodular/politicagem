@@ -212,10 +212,11 @@ def unpin_stale_v3_files(jwt: str, keep_cid: str) -> int:
     """
     failures = 0
     page_token = None
+    seen_tokens = set()
     while True:
         url = f"{PINATA_API}/v3/files/public?limit=100"
         if page_token:
-            url += f"&page_token={page_token}"
+            url += f"&pageToken={page_token}"
         request = urllib.request.Request(url, headers={"Authorization": f"Bearer {jwt}"})
         try:
             with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
@@ -248,9 +249,11 @@ def unpin_stale_v3_files(jwt: str, keep_cid: str) -> int:
                 failures += 1
             time.sleep(SLEEP_BETWEEN_REQUESTS)
 
-        page_token = body.get("data", {}).get("next_page_token")
-        if not page_token:
+        next_token = body.get("data", {}).get("next_page_token")
+        if not next_token or next_token in seen_tokens:
             break
+        seen_tokens.add(next_token)
+        page_token = next_token
     return failures
 
 
