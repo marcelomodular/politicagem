@@ -874,12 +874,40 @@ def install_snapshot_timer(os_type: str | None = None) -> None:
         return
 
     home = str(Path.home())
-    ipfs_bin = shutil.which("ipfs") or f"{home}/.local/bin/ipfs"
     unit_dir = Path(home) / ".config" / "systemd" / "user"
     unit_dir.mkdir(parents=True, exist_ok=True)
 
     service_path = unit_dir / SNAPSHOT_TIMER_SERVICE
     timer_path = unit_dir / SNAPSHOT_TIMER_NAME
+
+    # Se ja existe um timer ativo para este mesmo projeto, nao sobrescreve
+    # nem interrompe o agendamento atual sem confirmacao explicita.
+    try:
+        active_res = subprocess.run(
+            ["systemctl", "--user", "is-active", SNAPSHOT_TIMER_NAME],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        is_active = active_res.stdout.strip() == "active"
+    except Exception:
+        is_active = False
+
+    if is_active and service_path.is_file():
+        try:
+            existing_content = service_path.read_text(encoding="utf-8")
+            if str(ROOT_DIR) in existing_content:
+                log(f"[OK] Timer {SNAPSHOT_TIMER_NAME} ja esta ativo e aponta para este projeto ({ROOT_DIR}).")
+                log("     Nenhuma alteracao necessaria no agendamento.")
+                return
+            if not ask_yes_no(
+                f"Ja existe um timer ativo apontando para outro diretorio. Substituir por {ROOT_DIR}?",
+                default=False,
+            ):
+                log("[OK] Agendamento existente mantido sem alteracoes.")
+                return
+        except OSError:
+            pass
 
     service_path.write_text(
         f"""[Unit]

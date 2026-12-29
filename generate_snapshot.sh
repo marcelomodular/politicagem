@@ -26,6 +26,13 @@ echo "Extrair artigos: $EXTRACT_ARTICLES"
 # Criar diretório se não existir
 mkdir -p static_snapshots
 
+# Limpar snapshots incompletos (apenas pasta static/ sem index.html)
+for dir in static_snapshots/*/; do
+    if [ -d "$dir" ] && [ ! -f "$dir/index.html" ]; then
+        rm -rf "$dir"
+    fi
+done
+
 # Gerar snapshot
 if [ -f venv/bin/activate ]; then
     source venv/bin/activate
